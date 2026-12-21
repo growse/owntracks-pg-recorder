@@ -94,6 +94,8 @@ github.com/martinlindhe/unit v0.0.0-20261202080512-eac5e02b8bb2 h1:u3cx3OWBB4YfO
 github.com/martinlindhe/unit v0.0.0-20261202080512-eac5e02b8bb2/go.mod h1:8QbxAolnDKw/JhUJMU80MRjHjEs0tLwkjZAPrTn+xLA=
 github.com/martinlindhe/unit v0.0.0-20261212105817-ba0276c28375 h1:kL/Z782MofYuhndk2bXIwROArXUVj8PFZUi2Pt6WTEk=
 github.com/martinlindhe/unit v0.0.0-20261212105817-ba0276c28375/go.mod h1:8QbxAolnDKw/JhUJMU80MRjHjEs0tLwkjZAPrTn+xLA=
+github.com/martinlindhe/unit v0.0.0-20261221023916-f6c64b3732b0 h1:YejaXbXZZScDeeONaCapPspu5eVF342rSQ6TMqi8dRg=
+github.com/martinlindhe/unit v0.0.0-20261221023916-f6c64b3732b0/go.mod h1:O7xzBfmh9uXAEJly3jI9om192rLpp3UoewbuhqLZs3o=
 github.com/moby/docker-image-spec v1.3.1 h1:jMKff3w6PgbfSa69GfNg+zN/XLhfXJGnEx3Nl2EsFP0=
 github.com/moby/docker-image-spec v1.3.1/go.mod h1:eKmb5VW8vQEh/BAr2yvVNvuiJuY6UIocYsFu/DxxRpo=
 github.com/moby/term v0.5.0 h1:xt8Q1nalod/v7BqbG21f8mQPqH+xAaC9C3N3wfWbVP0=

@@ -12,6 +12,7 @@ linters:
     - noctx
     - revive
     - exhaustruct
+    - exhaustruct_v5
     - forcetypeassert
     - err113
     - musttag

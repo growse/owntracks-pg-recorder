@@ -314,8 +314,7 @@ RETURNING id`,
 	}
 
 	if err != nil { // Database error
-		var dbErr *pq.Error
-		if errors.As(err, &dbErr) {
+		if dbErr, ok := errors.AsType[*pq.Error](err); ok {
 			if dbErr.Code.Class().Name() == "integrity_constraint_violation" {
 				// Duplicate point — skip it and move on.
 				slog.With("err", dbErr).

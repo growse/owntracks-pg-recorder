@@ -19,7 +19,7 @@
 
             {{ range $i, $result := .results }}
                 <tr hx-target="closest tr" hx-swap="outerHTML">
-                    <td>{{$result.Id}}</td>
+                    <td>{{$result.ID}}</td>
                     <td>{{$result.LatLng}}</td>
                     <td>{{$result.Timestamp.Format "2 January 2006 15:04:05"}}</td>
                     <td>{{$result.Speed}}</td>
@@ -28,7 +28,7 @@
                         <a href="/?start={{$result.Timestamp.Format "2006-01-02"}}T00%3A00%3A00&end={{$result.Timestamp.Format "2006-01-02"}}T23%3A59%3A59&layers=last,line,points"
                            title="Map">Map</a>
                         <a href="/points/{{$result.Timestamp.Format "2006-01-02"}}">Day's Points</a>
-                        <button hx-delete="/points/{{$result.Id}}" hx-confirm="Are you sure you wish to delete this point?">Delete</button>
+                        <button hx-delete="/points/{{$result.ID}}" hx-confirm="Are you sure you wish to delete this point?">Delete</button>
                     </td>
                 </tr>
             {{ else }}

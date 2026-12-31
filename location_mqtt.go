@@ -151,7 +151,7 @@ func filterUsersContainsUser(filterUsers string, user string) bool {
 }
 
 //nolint:funlen
-func (env *Env) mqttMessageHandler(_ mqtt.Client, msg mqtt.Message) {
+func (env *Env) mqttMessageHandler(client mqtt.Client, msg mqtt.Message) {
 	ctx := context.Background()
 	slog.With("topic", msg.Topic()).
 		With("qos", msg.Qos()).
@@ -166,6 +166,12 @@ func (env *Env) mqttMessageHandler(_ mqtt.Client, msg mqtt.Message) {
 			With("payload", msg.Payload()).
 			ErrorContext(ctx, "Error decoding MQTT message")
 		msg.Ack()
+
+		return
+	}
+
+	if locationMessage.Type == requestType {
+		env.handleRequest(ctx, client, msg)
 
 		return
 	}
@@ -232,6 +238,27 @@ func (env *Env) mqttMessageHandler(_ mqtt.Client, msg mqtt.Message) {
 			panic(fmt.Sprintf("unrecoverable MQTT insert failure: %v", err))
 		}
 	}()
+}
+
+// handleRequest answers a device's request, such as for a tour, away from the MQTT library's
+// dispatching.
+func (env *Env) handleRequest(ctx context.Context, client mqtt.Client, msg mqtt.Message) {
+	_, user, _, ok := deviceFromRequestTopic(msg.Topic())
+	if ok && env.configuration.FilterUsers != "" &&
+		!filterUsersContainsUser(env.configuration.FilterUsers, user) {
+		slog.With("user", user).
+			InfoContext(ctx, "Request from user not in filterUsers list. Skipping")
+		msg.Ack()
+
+		return
+	}
+
+	topic := msg.Topic()
+	payload := msg.Payload()
+
+	msg.Ack()
+
+	go env.handleRequestMessage(ctx, client, topic, payload)
 }
 
 //nolint:funlen

@@ -28,6 +28,7 @@ type Configuration struct {
 	EnablePrometheus       bool   `default:"false"                 split_words:"true"`
 	DawarichURL            string `default:""                      split_words:"false"`
 	DawarichAPIKey         string `default:""                      split_words:"false"`
+	TourURLPrefix          string `default:""                      split_words:"false"`
 }
 
 func getConfiguration() (*Configuration, error) {

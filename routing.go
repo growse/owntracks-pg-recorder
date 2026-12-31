@@ -44,6 +44,9 @@ func (env *Env) BuildRoutes(configuration *Configuration) http.Handler {
 		env.wshandler(w, r)
 	})
 
+	r.Get("/view/{uuid}", env.TourHandler)
+	r.Get("/view/{uuid}/locations", env.TourLocationsHandler)
+
 	r.Get("/location/", env.LocationHandler)
 	r.Head("/location/", env.LocationHeadHandler)
 

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{if .label}}{{.label}}{{else}}Tour{{end}}</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            font-family: system-ui, sans-serif;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+        }
+
+        header {
+            padding: 0.75rem 1rem;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+            z-index: 1000;
+        }
+
+        h1 {
+            font-size: 1.2rem;
+            margin: 0 0 0.25rem;
+        }
+
+        p {
+            margin: 0;
+            color: #555;
+            font-size: 0.9rem;
+        }
+
+        #map {
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+<header>
+    <h1>{{if .label}}{{.label}}{{else}}Tour{{end}}</h1>
+    <p id="period"></p>
+    <p id="status">Loading…</p>
+</header>
+<div id="map"></div>
+<script>
+    const locationsPath = {{.locationsPath}};
+    const refreshMs = 60 * 1000;
+
+    const map = L.map("map").setView([0, 0], 2);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+
+    const track = L.polyline([], {color: "#3388ff", weight: 4}).addTo(map);
+    const last = L.circleMarker([0, 0], {
+        radius: 8, color: "#fff", weight: 2, fillColor: "#e00", fillOpacity: 1,
+    });
+    let fitted = false;
+
+    const formatTime = (date) => date.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
+
+    async function refresh() {
+        let tour;
+        try {
+            const response = await fetch(locationsPath, {cache: "no-store"});
+            if (!response.ok) {
+                document.getElementById("status").textContent =
+                    response.status === 404 ? "This tour has ended." : "Couldn't load the tour.";
+                return false;
+            }
+            tour = await response.json();
+        } catch (e) {
+            document.getElementById("status").textContent = "Couldn't load the tour.";
+            return true;
+        }
+
+        const from = new Date(tour.from);
+        const to = new Date(tour.to);
+        const now = new Date();
+        document.getElementById("period").textContent = `${formatTime(from)} – ${formatTime(to)}`;
+
+        const points = tour.points.map((p) => [p.lat, p.lon]);
+        track.setLatLngs(points);
+
+        let status;
+        if (now < from) {
+            status = `Starts ${formatTime(from)}.`;
+        } else if (points.length === 0) {
+            status = "No locations yet.";
+        } else {
+            const latest = tour.points[tour.points.length - 1];
+            status = `Last seen ${formatTime(new Date(latest.tst * 1000))}.`;
+            last.setLatLng(points[points.length - 1]).addTo(map);
+            if (!fitted) {
+                map.fitBounds(track.getBounds(), {padding: [24, 24], maxZoom: 16});
+                fitted = true;
+            }
+        }
+        document.getElementById("status").textContent = status;
+
+        // Keep following until the tour's over
+        return now < to;
+    }
+
+    (async function follow() {
+        if (await refresh()) {
+            setTimeout(follow, refreshMs);
+        }
+    })();
+</script>
+</body>
+</html>

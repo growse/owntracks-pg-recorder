@@ -360,6 +360,73 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /view/{uuid}:
+    get:
+      summary: A tour's page
+      description: >
+        A public map of a tour: the device's track between the tour's from and
+        to, with its latest location marked. Anyone with the link can see it.
+      operationId: viewTour
+      tags: [Tours]
+      parameters:
+        - $ref: "#/components/parameters/TourUUID"
+      responses:
+        "200":
+          description: The tour's page
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: No such tour
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /view/{uuid}/locations:
+    get:
+      summary: A tour's locations
+      description: >
+        The device's locations between the tour's from and to (or now, if
+        sooner), oldest first, as the tour's page draws them.
+      operationId: getTourLocations
+      tags: [Tours]
+      parameters:
+        - $ref: "#/components/parameters/TourUUID"
+      responses:
+        "200":
+          description: The tour and its locations
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  label:
+                    type: string
+                  from:
+                    type: string
+                    format: date-time
+                  to:
+                    type: string
+                    format: date-time
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        lat:
+                          type: number
+                        lon:
+                          type: number
+                        acc:
+                          type: number
+                        tst:
+                          type: integer
+                          description: Unix timestamp
+        "404":
+          description: No such tour
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /metrics:
     get:
       summary: Prometheus metrics
@@ -377,6 +444,15 @@ paths:
           description: Endpoint not enabled
 
 components:
+  parameters:
+    TourUUID:
+      name: uuid
+      in: path
+      required: true
+      description: The tour's UUID, from the URL it was shared by
+      schema:
+        type: string
+        format: uuid
   schemas:
 
     Location:

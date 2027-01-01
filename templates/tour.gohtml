@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <title>{{if .label}}{{.label}}{{else}}Tour{{end}}</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-          integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-            integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- MapLibre 5: 6 is modules only, with a worker that can't be loaded from another origin -->
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"
+          integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="">
+    <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"
+            integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin=""></script>
     <style>
         html, body {
             height: 100%;
@@ -54,18 +55,42 @@
     const locationsPath = {{.locationsPath}};
     const refreshMs = 60 * 1000;
 
-    const map = L.map("map").setView([0, 0], 2);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        // OSM's tile servers refuse requests without a Referer. The page sends none, so as not to
-        // give away its link; tiles get just the site, never the tour's uuid.
-        referrerPolicy: "strict-origin",
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(map);
+    // OpenFreeMap's tiles need no key, and no Referer, which the page doesn't send so as not to
+    // give away its link.
+    const map = new maplibregl.Map({
+        container: "map",
+        style: "https://tiles.openfreemap.org/styles/liberty",
+        center: [0, 20],
+        zoom: 1,
+        attributionControl: {compact: true},
+    });
+    map.addControl(new maplibregl.NavigationControl({showCompass: false}));
 
-    const track = L.polyline([], {color: "#3388ff", weight: 4}).addTo(map);
-    const last = L.circleMarker([0, 0], {
-        radius: 8, color: "#fff", weight: 2, fillColor: "#e00", fillOpacity: 1,
+    const mapLoaded = new Promise((resolve) => map.on("load", resolve));
+    mapLoaded.then(() => {
+        map.addSource("track", {
+            type: "geojson",
+            data: {type: "Feature", geometry: {type: "LineString", coordinates: []}},
+        });
+        map.addLayer({
+            id: "track",
+            type: "line",
+            source: "track",
+            layout: {"line-join": "round", "line-cap": "round"},
+            paint: {"line-color": "#3388ff", "line-width": 4},
+        });
+        map.addSource("last", {type: "geojson", data: {type: "FeatureCollection", features: []}});
+        map.addLayer({
+            id: "last",
+            type: "circle",
+            source: "last",
+            paint: {
+                "circle-radius": 8,
+                "circle-color": "#e00",
+                "circle-stroke-color": "#fff",
+                "circle-stroke-width": 2,
+            },
+        });
     });
     let fitted = false;
 
@@ -91,8 +116,13 @@
         const now = new Date();
         document.getElementById("period").textContent = `${formatTime(from)} – ${formatTime(to)}`;
 
-        const points = tour.points.map((p) => [p.lat, p.lon]);
-        track.setLatLngs(points);
+        // GeoJSON is longitude first
+        const points = tour.points.map((p) => [p.lon, p.lat]);
+        await mapLoaded;
+        map.getSource("track").setData({
+            type: "Feature",
+            geometry: {type: "LineString", coordinates: points},
+        });
 
         let status;
         if (now < from) {
@@ -102,9 +132,16 @@
         } else {
             const latest = tour.points[tour.points.length - 1];
             status = `Last seen ${formatTime(new Date(latest.tst * 1000))}.`;
-            last.setLatLng(points[points.length - 1]).addTo(map);
+            map.getSource("last").setData({
+                type: "Feature",
+                geometry: {type: "Point", coordinates: points[points.length - 1]},
+            });
             if (!fitted) {
-                map.fitBounds(track.getBounds(), {padding: [24, 24], maxZoom: 16});
+                const bounds = points.reduce(
+                    (b, point) => b.extend(point),
+                    new maplibregl.LngLatBounds(points[0], points[0]),
+                );
+                map.fitBounds(bounds, {padding: 24, maxZoom: 16, animate: false});
                 fitted = true;
             }
         }

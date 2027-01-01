@@ -44,6 +44,10 @@ func (env *Env) BuildRoutes(configuration *Configuration) http.Handler {
 		env.wshandler(w, r)
 	})
 
+	r.Get("/favicon.ico", iconHandler("image/x-icon", faviconICO))
+	// Under /view/ so that it's there for tours' pages when nothing else is public
+	r.Get("/view/icon.png", iconHandler("image/png", iconPNG))
+
 	r.Get("/view/{uuid}", env.TourHandler)
 	r.Get("/view/{uuid}/locations", env.TourLocationsHandler)
 	r.Get("/view/{uuid}/ws", env.TourLiveHandler)

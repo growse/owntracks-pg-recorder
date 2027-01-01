@@ -160,6 +160,7 @@ The service exposes an HTTP API compatible with the OwnTracks Recorder.
 | `GET` | `/inaccurate/` | Location points with poor accuracy |
 | `DELETE` | `/points/:id` | Delete a specific location point |
 | `GET` | `/ws/last` | WebSocket stream of latest location |
+| `GET` | `/favicon.ico`, `/view/icon.png` | The OwnTracks icon (public) |
 | `GET` | `/view/:uuid` | A tour's page (public) |
 | `GET` | `/view/:uuid/locations` | A tour's locations, for its page (public) |
 | `GET` | `/view/:uuid/ws` | WebSocket stream of a tour's locations as they're recorded, while it's under way (public) |

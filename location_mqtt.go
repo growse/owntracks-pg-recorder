@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cenkalti/backoff/v5"
+	"github.com/cenkalti/backoff/v7"
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"github.com/lib/pq"
 )

@@ -108,6 +108,7 @@
         });
     });
     let fitted = false;
+    let lastSeen = null;
     let tour = null;
     // Locations sent over the WebSocket since the last fetch began, which might not have them
     let livePoints = [];
@@ -195,7 +196,15 @@
                 );
                 map.fitBounds(bounds, {padding: 24, maxZoom: 16, animate: false});
                 fitted = true;
+            } else if (latest.tst !== lastSeen) {
+                // Zoom out just enough to show where it's got to, keeping what's in view
+                const view = map.getBounds();
+                const point = points[points.length - 1];
+                if (!view.contains(point)) {
+                    map.fitBounds(view.extend(point), {padding: 24});
+                }
             }
+            lastSeen = latest.tst;
         }
         document.getElementById("status").textContent = status;
     }

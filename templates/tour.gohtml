@@ -67,6 +67,7 @@
 <div id="map"></div>
 <script>
     const locationsPath = {{.locationsPath}};
+    const livePath = {{.livePath}};
     const refreshMs = 60 * 1000;
 
     // OpenFreeMap's tiles need no key, and no Referer, which the page doesn't send so as not to
@@ -107,11 +108,15 @@
         });
     });
     let fitted = false;
+    let tour = null;
+    // Locations sent over the WebSocket since the last fetch began, which might not have them
+    let livePoints = [];
+    let socket = null;
 
     const formatTime = (date) => date.toLocaleString(undefined, {dateStyle: "medium", timeStyle: "short"});
 
     async function refresh() {
-        let tour;
+        const alreadyLive = livePoints.length;
         try {
             const response = await fetch(locationsPath, {cache: "no-store"});
             if (!response.ok) {
@@ -120,19 +125,52 @@
                 return false;
             }
             tour = await response.json();
+            livePoints = livePoints.slice(alreadyLive);
         } catch (e) {
             document.getElementById("status").textContent = "Couldn't load the tour.";
             return true;
         }
 
+        await mapLoaded;
+        draw();
+
+        // Keep following until the tour's over
+        const now = new Date();
+        if (now >= new Date(tour.from) && now < new Date(tour.to)) {
+            watch();
+        }
+        return now < new Date(tour.to);
+    }
+
+    // Draws each location as it's recorded. If this can't connect, or is cut off, the next refresh
+    // tries again, and until then the page is only as up to date as the last one.
+    function watch() {
+        if (socket) {
+            return;
+        }
+        const url = new URL(livePath, window.location.href);
+        url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+        socket = new WebSocket(url);
+        socket.onmessage = (event) => {
+            livePoints.push(JSON.parse(event.data));
+            draw();
+        };
+        socket.onclose = () => {
+            socket = null;
+        };
+    }
+
+    function draw() {
         const from = new Date(tour.from);
         const to = new Date(tour.to);
         const now = new Date();
         document.getElementById("period").textContent = `${formatTime(from)} – ${formatTime(to)}`;
 
+        // A device has one location for any second. They can arrive late, so out of order.
+        const byTime = new Map([...tour.points, ...livePoints].map((p) => [p.tst, p]));
+        const located = [...byTime.values()].sort((a, b) => a.tst - b.tst);
         // GeoJSON is longitude first
-        const points = tour.points.map((p) => [p.lon, p.lat]);
-        await mapLoaded;
+        const points = located.map((p) => [p.lon, p.lat]);
         map.getSource("track").setData({
             type: "Feature",
             geometry: {type: "LineString", coordinates: points},
@@ -144,7 +182,7 @@
         } else if (points.length === 0) {
             status = "No locations yet.";
         } else {
-            const latest = tour.points[tour.points.length - 1];
+            const latest = located[located.length - 1];
             status = `Last seen ${formatTime(new Date(latest.tst * 1000))}.`;
             map.getSource("last").setData({
                 type: "Feature",
@@ -160,9 +198,6 @@
             }
         }
         document.getElementById("status").textContent = status;
-
-        // Keep following until the tour's over
-        return now < to;
     }
 
     (async function follow() {

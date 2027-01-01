@@ -427,6 +427,29 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /view/{uuid}/ws:
+    get:
+      summary: WebSocket stream of a tour's locations
+      description: >
+        Upgrades to a WebSocket connection, on which each location is sent as it's recorded, as
+        JSON with `lat`, `lon`, `acc` and `tst`. Closed when the tour ends or is deleted. Public,
+        to anyone who has the tour's UUID.
+      operationId: watchTour
+      tags: [Tours, WebSocket]
+      parameters:
+        - $ref: "#/components/parameters/TourUUID"
+      responses:
+        "101":
+          description: WebSocket upgrade successful
+        "400":
+          description: WebSocket upgrade failed
+        "404":
+          description: No such tour
+        "409":
+          description: The tour hasn't started, or is over
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /view/{uuid}/card.png:
     get:
       summary: A tour's card

@@ -32,6 +32,7 @@ type Env struct {
 	metrics       *Metrics
 	insertSem     chan struct{} // bounds concurrent DB inserts
 	tmpl          *template.Template
+	tours         tourHub // whoever is watching a tour that's under way
 }
 
 func main() {

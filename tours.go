@@ -442,6 +442,8 @@ func (env *Env) deleteTour(ctx context.Context, uuid string, user string, device
 		return errTourNotFound
 	}
 
+	env.tours.end(strings.ToLower(uuid))
+
 	return nil
 }
 
@@ -566,6 +568,7 @@ func (env *Env) tourPageData(tour storedTour) map[string]any {
 		"title":         tourTitle(tour),
 		"period":        formatTourPeriod(tour.From, tour.To),
 		"locationsPath": "/view/" + tour.UUID + "/locations",
+		"livePath":      "/view/" + tour.UUID + "/ws",
 		"pageURL":       pageURL,
 		"cardURL":       pageURL + "/card.png",
 		"cardWidth":     cardWidth,

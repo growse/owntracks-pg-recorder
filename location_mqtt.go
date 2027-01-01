@@ -350,6 +350,8 @@ func (env *Env) mqttMessageHandler(client mqtt.Client, msg mqtt.Message) {
 				ErrorContext(ctx, "unable to insert location message to database after retries; panicking")
 			panic(fmt.Sprintf("unrecoverable MQTT insert failure: %v", err))
 		}
+
+		env.tours.publish(locationMessage)
 	}()
 }
 

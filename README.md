@@ -96,8 +96,8 @@ All configuration is via environment variables prefixed with `OT_PG_RECORDER_`.
 | `OT_PG_RECORDER_MQTTURL` | `tcp://localhost:1883` | MQTT broker URL |
 | `OT_PG_RECORDER_MQTTUSERNAME` | | MQTT username |
 | `OT_PG_RECORDER_MQTTPASSWORD` | | MQTT password |
-| `OT_PG_RECORDER_MQTTCLIENTID` | `owntracks-pg-recorder` | MQTT client ID |
-| `OT_PG_RECORDER_MQTTTOPIC` | `owntracks/#` | MQTT topic to subscribe to |
+| `OT_PG_RECORDER_MQTTCLIENTID` | `owntracks-pg-recorder` | MQTT client ID. Devices' requests, such as for tours, are answered by a second client, this followed by `-requests` |
+| `OT_PG_RECORDER_MQTTTOPIC` | `owntracks/#` | MQTT topic to subscribe to. The requests client subscribes to its devices' `/request` topics, such as `owntracks/+/+/request` |
 
 ### Geocoding
 

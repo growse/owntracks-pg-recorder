@@ -16,7 +16,18 @@ import (
 	"github.com/lib/pq"
 )
 
-const mqttDisconnectTimeoutMs = 250
+const (
+	mqttDisconnectTimeoutMs = 250
+	mqttRetryInterval       = 10 * time.Second
+	requestsClientIDSuffix  = "-requests"
+	// What a SUBACK says for a topic the broker refused.
+	subackFailure = 0x80
+)
+
+var (
+	errSubscriptionRefused = errors.New("the broker refused the subscription")
+	errSubscribeTimedOut   = errors.New("timed out subscribing")
+)
 
 //nolint:tagliatelle,tagalign
 type MQTTMsg struct {
@@ -50,8 +61,69 @@ func (s slogMQTTAdapter) Printf(format string, v ...any) {
 	slog.ErrorContext(context.Background(), fmt.Sprintf(format, v...))
 }
 
+// mqttClientSpec is one of the recorder's MQTT clients: what it subscribes to, and how its messages
+// are handled.
+type mqttClientSpec struct {
+	clientID string
+	topic    string
+	// ordered hands messages to handler one at a time, in the order they came. The handler must
+	// then never block: while it runs, the client can't read anything else, acks included.
+	ordered bool
+	handler mqtt.MessageHandler
+}
+
+// SubscribeMQTT records locations with one MQTT client, and answers devices' requests with another.
+// Requests have to be answered in the order each device sent them, and the first client handles
+// each message in its own goroutine, so it can't keep that order.
 func (env *Env) SubscribeMQTT(ctx context.Context) error {
-	slog.InfoContext(ctx, "Connecting to MQTT")
+	requests := newRequestQueue()
+	go env.answerRequests(ctx, requests)
+
+	clients := []mqttClientSpec{
+		{
+			clientID: env.configuration.MQTTClientID,
+			topic:    env.configuration.MQTTTopic,
+			ordered:  false,
+			handler:  env.mqttMessageHandler,
+		},
+		{
+			clientID: env.configuration.MQTTClientID + requestsClientIDSuffix,
+			topic:    requestTopicFilter(env.configuration.MQTTTopic),
+			ordered:  true,
+			handler:  env.requestHandler(ctx, requests),
+		},
+	}
+
+	errs := make(chan error, len(clients))
+	for _, spec := range clients {
+		go func() { errs <- env.runMQTTClient(ctx, spec) }()
+	}
+
+	var err error
+	for range clients {
+		err = errors.Join(err, <-errs)
+	}
+
+	return err
+}
+
+// requestTopicFilter is where devices' requests are, given the topic filter locations are read
+// from: devices send them to their own topic followed by /request.
+func requestTopicFilter(topic string) string {
+	switch {
+	case topic == "#":
+		return "+/+" + requestTopicSuffix
+	case strings.HasSuffix(topic, "/#"):
+		return strings.TrimSuffix(topic, "#") + "+/+" + requestTopicSuffix
+	default:
+		return topic + requestTopicSuffix
+	}
+}
+
+// runMQTTClient connects one client, and keeps it connected and subscribed until ctx is done.
+func (env *Env) runMQTTClient(ctx context.Context, spec mqttClientSpec) error {
+	log := slog.With("clientId", spec.clientID).With("topic", spec.topic)
+	log.InfoContext(ctx, "Connecting to MQTT")
 
 	mqtt.ERROR = slogMQTTAdapter{}
 
@@ -63,53 +135,86 @@ func (env *Env) SubscribeMQTT(ctx context.Context) error {
 	}
 
 	if env.configuration.MQTTUsername != "" && env.configuration.MQTTPassword != "" {
-		slog.With("mqttUsername", env.configuration.MQTTUsername).
+		log.With("mqttUsername", env.configuration.MQTTUsername).
 			InfoContext(ctx, "Authenticating to MQTT")
 		mqttClientOptions.SetUsername(env.configuration.MQTTUsername)
 		mqttClientOptions.SetPassword(env.configuration.MQTTPassword)
 	} else {
-		slog.InfoContext(ctx, "Anon MQTT auth")
+		log.InfoContext(ctx, "Anon MQTT auth")
 	}
 
 	mqttClientOptions.CleanSession = false
 	mqttClientOptions.ResumeSubs = true
 	mqttClientOptions.ProtocolVersion = 4
 	mqttClientOptions.SetAutoReconnect(true)
-	mqttClientOptions.SetOrderMatters(false)
-	mqttClientOptions.ClientID = env.configuration.MQTTClientID
+	// Without this, a broker that isn't up yet when the recorder starts is never tried again.
+	mqttClientOptions.SetConnectRetry(true)
+	mqttClientOptions.SetConnectRetryInterval(mqttRetryInterval)
+	mqttClientOptions.SetOrderMatters(spec.ordered)
+	mqttClientOptions.ClientID = spec.clientID
 	mqttClientOptions.SetConnectionLostHandler(connectionLostHandler)
 	mqttClientOptions.SetReconnectingHandler(reconnectingHandler)
 	mqttClientOptions.AutoAckDisabled = true
 
+	// Called in its own goroutine, on each connection.
 	mqttClientOptions.SetOnConnectHandler(func(client mqtt.Client) {
-		err := subscribeToMQTT(ctx, client, env.configuration.MQTTTopic, env.mqttMessageHandler)
-		if err != nil {
-			slog.With("topic", env.configuration.MQTTTopic).
-				With("err", err).
-				ErrorContext(ctx, "Unable to subscribe to MQTT topic")
-		}
+		subscribeUntilDone(ctx, client, spec.topic, spec.handler)
 	})
 
 	mqttClient := mqtt.NewClient(mqttClientOptions)
-
-	mqttClientToken := mqttClient.Connect()
 	defer mqttClient.Disconnect(mqttDisconnectTimeoutMs)
 
-	if mqttClientToken.Wait() && mqttClientToken.Error() != nil {
-		slog.With("err", mqttClientToken.Error()).
-			ErrorContext(ctx, "Error connecting to mqtt")
+	// With connect retry, this completes only once connected.
+	mqttClientToken := mqttClient.Connect()
+	select {
+	case <-mqttClientToken.Done():
+		if mqttClientToken.Error() != nil {
+			log.With("err", mqttClientToken.Error()).ErrorContext(ctx, "Error connecting to mqtt")
 
-		return mqttClientToken.Error()
+			return mqttClientToken.Error()
+		}
+	case <-ctx.Done():
+		return nil
 	}
 
-	slog.InfoContext(ctx, "MQTT Connected")
+	log.InfoContext(ctx, "MQTT Connected")
 
 	<-ctx.Done()
 
-	mqttClient.Disconnect(mqttDisconnectTimeoutMs)
-	slog.InfoContext(ctx, "Closing MQTT")
+	log.InfoContext(ctx, "Closing MQTT")
 
 	return nil
+}
+
+// subscribeUntilDone subscribes to topic, trying again while the broker refuses, for as long as
+// this connection lasts: the next one subscribes for itself.
+func subscribeUntilDone(
+	ctx context.Context,
+	client mqtt.Client,
+	topic string,
+	handler mqtt.MessageHandler,
+) {
+	for {
+		err := subscribeToMQTT(ctx, client, topic, handler)
+		if err == nil {
+			return
+		}
+
+		slog.With("topic", topic).
+			With("err", err).
+			With("retryIn", mqttRetryInterval).
+			ErrorContext(ctx, "Unable to subscribe to MQTT topic")
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(mqttRetryInterval):
+		}
+
+		if !client.IsConnectionOpen() {
+			return
+		}
+	}
 }
 
 func subscribeToMQTT(
@@ -124,12 +229,19 @@ func subscribeToMQTT(
 		InfoContext(ctx, "MQTT Subscribing")
 
 	mqttSubscribeToken := mqttClient.Subscribe(topic, qos, handler)
-	if mqttSubscribeToken.Wait() && mqttSubscribeToken.Error() != nil {
-		slog.With("err", mqttSubscribeToken.Error()).
-			ErrorContext(ctx, "Error connecting to mqtt")
-		mqttClient.Disconnect(mqttDisconnectTimeoutMs)
+	if !mqttSubscribeToken.WaitTimeout(mqttRetryInterval) {
+		return errSubscribeTimedOut
+	}
 
+	if mqttSubscribeToken.Error() != nil {
 		return mqttSubscribeToken.Error()
+	}
+
+	// A broker that refuses a subscription, such as for its ACL, says so in the SUBACK, which
+	// isn't an error to the client.
+	if subscribeToken, ok := mqttSubscribeToken.(*mqtt.SubscribeToken); ok &&
+		subscribeToken.Result()[topic] == subackFailure {
+		return errSubscriptionRefused
 	}
 
 	slog.With("topic", topic).InfoContext(ctx, "MQTT Subscribed")
@@ -171,7 +283,8 @@ func (env *Env) mqttMessageHandler(client mqtt.Client, msg mqtt.Message) {
 	}
 
 	if locationMessage.Type == requestType {
-		env.handleRequest(ctx, client, msg)
+		// Answered by the requests client, which keeps them in order.
+		msg.Ack()
 
 		return
 	}
@@ -238,27 +351,6 @@ func (env *Env) mqttMessageHandler(client mqtt.Client, msg mqtt.Message) {
 			panic(fmt.Sprintf("unrecoverable MQTT insert failure: %v", err))
 		}
 	}()
-}
-
-// handleRequest answers a device's request, such as for a tour, away from the MQTT library's
-// dispatching.
-func (env *Env) handleRequest(ctx context.Context, client mqtt.Client, msg mqtt.Message) {
-	_, user, _, ok := deviceFromRequestTopic(msg.Topic())
-	if ok && env.configuration.FilterUsers != "" &&
-		!filterUsersContainsUser(env.configuration.FilterUsers, user) {
-		slog.With("user", user).
-			InfoContext(ctx, "Request from user not in filterUsers list. Skipping")
-		msg.Ack()
-
-		return
-	}
-
-	topic := msg.Topic()
-	payload := msg.Payload()
-
-	msg.Ack()
-
-	go env.handleRequestMessage(ctx, client, topic, payload)
 }
 
 //nolint:funlen

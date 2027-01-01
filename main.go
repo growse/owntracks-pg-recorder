@@ -137,7 +137,10 @@ func run(ctx context.Context, _ []string) error {
 		go func() {
 			err := env.SubscribeMQTT(ctx)
 			if err != nil {
+				// Connecting is retried, so this can't be put right by waiting, such as a bad
+				// broker URL. Stop, rather than serve without recording anything.
 				slog.With("err", err).ErrorContext(ctx, "Can't connect to MQTT")
+				os.Exit(1)
 			}
 		}()
 	} else {

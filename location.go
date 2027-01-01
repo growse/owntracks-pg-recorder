@@ -27,6 +27,12 @@ const NumberOfInaccuratePoints = 20
 const locationType = "location"
 const resultsKey = "results"
 
+// A GeoJSON bbox: west, south, east, north.
+const boundingBoxLength = 4
+
+// How far from a place's bounds its search counts locations.
+const placeSearchMarginMetres = 100
+
 //nolint:tagliatelle
 type Location struct {
 	Timestamp        int64   `binding:"required" json:"tst"`
@@ -114,7 +120,13 @@ order by "user", devicetimestamp desc`
 	return &locations, nil
 }
 
-func (env *Env) GetLastLocationForUser(ctx context.Context, user string) (*Location, error) {
+// GetLastLocationForUser is the user's latest location: from device, or from any of their devices
+// if device is empty.
+func (env *Env) GetLastLocationForUser(
+	ctx context.Context,
+	user string,
+	device string,
+) (*Location, error) {
 	if env.database == nil {
 		return nil, errors.New("no database connection available")
 	}
@@ -133,6 +145,7 @@ func (env *Env) GetLastLocationForUser(ctx context.Context, user string) (*Locat
        speed
 from locations
 where "user" = $1
+  and ($2 = '' or device = $2)
 order by devicetimestamp desc limit 1`
 	location := Location{Type: locationType}
 
@@ -141,7 +154,7 @@ order by devicetimestamp desc limit 1`
 		timestamp      time.Time
 	)
 
-	err := env.database.QueryRowContext(ctx, query, user).
+	err := env.database.QueryRowContext(ctx, query, user, device).
 		Scan(
 			&location.Username, &location.Device, &geocodingMaybe, &location.Latitude,
 			&location.Longitude, &timestamp, &location.Accuracy, &location.Altitude,
@@ -259,7 +272,7 @@ func (env *Env) LocationHandler(w http.ResponseWriter, r *http.Request) {
 	slog.With("user", env.configuration.DefaultUser).
 		DebugContext(ctx, "Getting last location for default user")
 
-	location, err := env.GetLastLocationForUser(ctx, env.configuration.DefaultUser)
+	location, err := env.GetLastLocationForUser(ctx, env.configuration.DefaultUser, "")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 
@@ -289,7 +302,7 @@ func (env *Env) LocationHandler(w http.ResponseWriter, r *http.Request) {
 func (env *Env) LocationHeadHandler(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	location, err := env.GetLastLocationForUser(ctx, env.configuration.DefaultUser)
+	location, err := env.GetLastLocationForUser(ctx, env.configuration.DefaultUser, "")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 
@@ -360,7 +373,7 @@ func (env *Env) OTLastPosHandler(w http.ResponseWriter, r *http.Request) {
 
 	device := r.URL.Query().Get("device")
 	if user != "" && device != "" {
-		location, err := env.GetLastLocationForUser(ctx, user)
+		location, err := env.GetLastLocationForUser(ctx, user, device)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 
@@ -536,68 +549,17 @@ func (env *Env) PlaceHandler(w http.ResponseWriter, r *http.Request) {
 
 	feature := geocoding.Features[0]
 
-	var rows *sql.Rows
+	// Nominatim bounds each place it finds. Lacking that, a point is a place with no size.
+	var minLon, minLat, maxLon, maxLat float64
 
-	//nolint:gocritic
-	if feature.Properties["bounds"] != nil {
-		bounds := feature.Properties["bounds"].(map[string]any)
-		rows, err = env.database.Query(`select count(*) as c, date (devicetimestamp)
-from locations
-where point && ST_SetSRID(ST_MakeBox2D(ST_Point($1
-    , $2)
-    , ST_Point($3
-    , $4))
-    , 4326)
-group by date (devicetimestamp)
-order by c desc limit 20
-`, bounds["northeast"].(map[string]any)["lng"],
-			bounds["northeast"].(map[string]any)["lat"],
-			bounds["southwest"].(map[string]any)["lng"],
-			bounds["southwest"].(map[string]any)["lat"],
-		)
-	} else if feature.Geometry.IsPoint() &&
-		feature.Geometry.Point != nil &&
-		feature.Properties["confidence"] != nil &&
-		feature.Properties["confidence"].(float64) >= 1 &&
-		feature.Properties["confidence"].(float64) <= 10 {
-		var radius int
-
-		switch confidence := feature.Properties["confidence"].(float64); confidence {
-		case 10:
-			radius = 250
-		case 9:
-			radius = 500
-		case 8:
-			radius = 1000
-		case 7:
-			radius = 5000
-		case 6:
-			radius = 7500
-		case 5:
-			radius = 10000
-		case 4:
-			radius = 15000
-		case 3:
-			radius = 20000
-		case 2:
-			fallthrough
-		case 1:
-			fallthrough
-		default:
-			radius = 25000
-		}
-
-		rows, err = env.database.Query(`select count(*) as c, date (devicetimestamp)
-from locations
-where ST_DWithin(point
-    , ST_SetSRID(ST_Point( $1
-    , $2)
-    , 4326)
-    , $3)
-group by date (devicetimestamp)
-order by c desc limit 20
-`, feature.Geometry.Point[0], feature.Geometry.Point[1], radius)
-	} else {
+	switch {
+	case len(feature.BoundingBox) == boundingBoxLength:
+		minLon, minLat = feature.BoundingBox[0], feature.BoundingBox[1]
+		maxLon, maxLat = feature.BoundingBox[2], feature.BoundingBox[3]
+	case feature.Geometry != nil && feature.Geometry.IsPoint() && len(feature.Geometry.Point) == 2:
+		minLon, minLat = feature.Geometry.Point[0], feature.Geometry.Point[1]
+		maxLon, maxLat = minLon, minLat
+	default:
 		http.Error(
 			w,
 			"No valid geometries found in geocoding response",
@@ -607,6 +569,13 @@ order by c desc limit 20
 		return
 	}
 
+	// Within a little of the place's bounds, so a building or a point still has locations near it.
+	rows, err := env.database.QueryContext(ctx, `select count(*) as c, date (devicetimestamp)
+from locations
+where ST_DWithin(point, ST_MakeEnvelope($1, $2, $3, $4, 4326)::geography, $5)
+group by date (devicetimestamp)
+order by c desc limit 20
+`, minLon, minLat, maxLon, maxLat, placeSearchMarginMetres)
 	if err != nil {
 		InternalError(ctx, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -651,7 +620,7 @@ order by c desc limit 20
 		map[string]any{
 			resultsKey:  results,
 			"place":     place,
-			"formatted": feature.Properties["formatted"],
+			"formatted": feature.Properties["display_name"],
 		},
 	)
 }

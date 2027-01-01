@@ -104,7 +104,7 @@ func (env *Env) GetGeocoding(
 	// Build Nominatim search URL
 	// Format: https://nominatim.example.com/search?q=PLACE&format=geojson
 	geocodingURL := fmt.Sprintf(
-		"%s/reverse?q=%s&format=geojson&addressdetails=1",
+		"%s/search?q=%s&format=geojson&limit=1",
 		env.configuration.GeocodeAPIURL,
 		url.QueryEscape(place),
 	)

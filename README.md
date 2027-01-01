@@ -141,7 +141,7 @@ Locations can be forwarded to a [Dawarich](https://dawarich.app) instance in rea
 | `{"_type":"request","request":"tours"}` | Lists the device's tours, as a `cmd` `response` with `tours` and `ntours`. |
 | `{"_type":"request","request":"untour","uuid":"…"}` | Deletes one of the device's tours. There's no reply. |
 
-A tour's page, at `/view/<uuid>`, is public: anyone with the link can see the device's track between `from` and `to`, and where it was last, and the page follows the device until the tour ends. Deleting the tour makes the link stop working. The recorder must be able to publish to devices' `cmd` topics, so if the broker has ACLs, give it something like `topic write owntracks/+/+/cmd`, and make the tour pages reachable at `OT_PG_RECORDER_TOURURLPREFIX`.
+A tour's page, at `/view/<uuid>`, is public: anyone with the link can see the device's track between `from` and `to`, and where it was last, and the page follows the device until the tour ends. Deleting the tour makes the link stop working. The page has Open Graph tags, so chat apps and social sites show its link with the tour's label, when it is, and a picture of the track. The recorder must be able to publish to devices' `cmd` topics, so if the broker has ACLs, give it something like `topic write owntracks/+/+/cmd`, and make the tour pages reachable at `OT_PG_RECORDER_TOURURLPREFIX`.
 
 ## HTTP API
 
@@ -162,4 +162,5 @@ The service exposes an HTTP API compatible with the OwnTracks Recorder.
 | `GET` | `/ws/last` | WebSocket stream of latest location |
 | `GET` | `/view/:uuid` | A tour's page (public) |
 | `GET` | `/view/:uuid/locations` | A tour's locations, for its page (public) |
+| `GET` | `/view/:uuid/card.png` | The picture shown with a tour's link in chat apps and social sites (public) |
 | `GET` | `/metrics` | Prometheus metrics (if enabled) |

@@ -554,10 +554,23 @@ func (env *Env) TourHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	env.respondHTML(w, "tour.gohtml", map[string]any{
+	env.respondHTML(w, "tour.gohtml", env.tourPageData(tour))
+}
+
+func (env *Env) tourPageData(tour storedTour) map[string]any {
+	// Whatever fetches the link to show it needs the card's whole URL
+	pageURL := env.tourFromStored(tour).URL
+
+	return map[string]any{
 		"label":         tour.Label,
+		"title":         tourTitle(tour),
+		"period":        formatTourPeriod(tour.From, tour.To),
 		"locationsPath": "/view/" + tour.UUID + "/locations",
-	})
+		"pageURL":       pageURL,
+		"cardURL":       pageURL + "/card.png",
+		"cardWidth":     cardWidth,
+		"cardHeight":    cardHeight,
+	}
 }
 
 // TourLocationsHandler gives the locations the tour's page draws.

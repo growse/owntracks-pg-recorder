@@ -427,6 +427,30 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /view/{uuid}/card.png:
+    get:
+      summary: A tour's card
+      description: >
+        The picture chat apps and social sites show with a tour's link: its
+        track so far, with its label and when it is. The tour's page names it
+        in its Open Graph tags.
+      operationId: getTourCard
+      tags: [Tours]
+      parameters:
+        - $ref: "#/components/parameters/TourUUID"
+      responses:
+        "200":
+          description: A 1200×630 PNG
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: No such tour
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /metrics:
     get:
       summary: Prometheus metrics
